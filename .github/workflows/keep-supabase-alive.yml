@@ -1,30 +1,32 @@
-name: 🐳 Keep Supabase Alive
+name: Supabase availability check
 
 on:
   schedule:
-    - cron: '0 0 */5 * *'   # 每 5 天运行一次（UTC 时间）
-  workflow_dispatch:          # 支持手动触发
+    - cron: '27 3 * * 1,3,5'
+  workflow_dispatch:
+
+permissions: {}
 
 jobs:
-  ping:
-    name: Ping Supabase
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
     steps:
-      - name: 📡 Ping Supabase REST API
+      - name: Check database heartbeat
         shell: bash
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            "${SUPABASE_URL}/rest/v1/user_data?select=id&limit=1")
-
-          echo "HTTP status: ${HTTP_CODE}"
-
-          if [ "${HTTP_CODE}" = "200" ]; then
-            echo "✅ Supabase 响应正常"
-          else
-            echo "⚠️ 响应异常，请检查配置"
+          if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_ANON_KEY" ]]; then
+            echo "::error::Set SUPABASE_URL and SUPABASE_ANON_KEY in GitHub Actions secrets."
             exit 1
           fi
+          result=$(curl --silent --show-error --fail-with-body --max-time 12 --retry 3 --retry-all-errors \
+            --header "apikey: $SUPABASE_ANON_KEY" \
+            "${SUPABASE_URL%/}/rest/v1/rpc/offer_health")
+          if [[ "$result" != "true" ]]; then
+            echo "::error::Supabase health probe did not return true."
+            exit 1
+          fi
+          echo "Supabase health probe passed."

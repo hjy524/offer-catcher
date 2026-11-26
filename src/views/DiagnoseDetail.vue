@@ -13,8 +13,9 @@
             <span class="score-label">匹配度</span>
           </div>
           <div class="report-meta">
-            <span class="report-date">{{ report.date }}</span>
+            <span class="report-date">{{ report.date || (report.createdAt && new Date(report.createdAt).toLocaleDateString("zh-CN")) }}</span>
             <span class="report-title">{{ report.jdTitle || '简历诊断' }}</span>
+            <span v-if="report.source">{{ report.source }}</span>
           </div>
         </div>
 

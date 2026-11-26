@@ -134,17 +134,7 @@ const clearAll = () => {
 onMounted(() => {
   chatHistory.value = userStore.loadAIChat() || []
 
-  // 加载历史对话记录
-  if (userStore.isLoggedIn) {
-    try {
-      const saved = localStorage.getItem(`offer_catcher_conv_hist_${userStore.user.id}`)
-      if (saved) {
-        conversationHistory.value = JSON.parse(saved)
-      }
-    } catch (e) {
-      console.warn('加载对话历史失败:', e)
-    }
-  }
+  conversationHistory.value = userStore.loadConversationHistory()
 })
 </script>
 

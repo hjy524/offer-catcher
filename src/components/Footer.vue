@@ -46,7 +46,7 @@
     </div>
 
     <!-- 使用指南弹窗 -->
-    <el-dialog v-model="showGuide" title="📖 使用指南" width="650px">
+    <el-dialog v-model="showGuide" title="📖 使用指南" width="min(650px, 94vw)">
       <div class="guide-content">
         <h4>🎯 快速开始</h4>
         <ol>
@@ -73,14 +73,14 @@
         <ul>
           <li><strong>安全认证</strong>：用户名+密码登录，密码采用SHA-256哈希加密存储，保护数据安全</li>
           <li><strong>AI驱动</strong>：所有智能功能均由大语言模型提供支持，7×24小时在线</li>
-          <li><strong>数据安全</strong>：所有数据存储在Supabase云端数据库，加密传输，安全可靠</li>
+          <li><strong>数据安全</strong>：{{ userStore.cloudMode ? "私密记录保存在云端，可通过个人中心导出" : "当前浏览器保存数据，可通过个人中心导出备份" }}</li>
           <li><strong>完全免费</strong>：全部功能免费使用，零门槛开启求职之旅</li>
         </ul>
       </div>
     </el-dialog>
 
     <!-- 常见问题弹窗 -->
-    <el-dialog v-model="showFAQ" title="❓ 常见问题" width="650px">
+    <el-dialog v-model="showFAQ" title="❓ 常见问题" width="min(650px, 94vw)">
       <div class="faq-content">
         <div class="faq-item">
           <h4>Q: 如何使用AI咨询功能？</h4>
@@ -92,7 +92,7 @@
         </div>
         <div class="faq-item">
           <h4>Q: 我的数据安全吗？</h4>
-          <p>A: 所有个人数据（简历、日志、笔记、对话记录等）存储在Supabase云端数据库，登录后自动同步。AI对话仅在使用时发送必要的文本内容给AI服务，不会存储您的个人数据。您可以随时通过"导出数据"功能备份。</p>
+          <p>A: {{ userStore.cloudMode ? "云端账户的资料、日志、简历和对话按账号保存。可在个人中心导出备份。" : "个人数据保存在当前浏览器，可通过个人中心的「导出数据」功能备份。" }}</p>
         </div>
         <div class="faq-item">
           <h4>Q: 如何获得更好的岗位匹配结果？</h4>
@@ -100,23 +100,23 @@
         </div>
         <div class="faq-item">
           <h4>Q: 上传简历支持什么格式？</h4>
-          <p>A: 目前支持纯文本（.txt）格式的简历上传和文本粘贴。PDF和Word文件由于浏览器限制可能无法直接解析，建议将简历内容复制粘贴到文本框中进行AI解析。</p>
+          <p>A: 支持 TXT、可选中文字的 PDF 及文本粘贴。Word 和扫描件可先复制可选文字，再粘贴。</p>
         </div>
         <div class="faq-item">
           <h4>Q: 心路日志和社区笔记有什么区别？</h4>
-          <p>A: 心路日志是您的私密记录，仅自己可见，适合记录个人心情和求职感悟；社区笔记是公开的，所有用户都可以浏览、点赞和评论，适合分享面经、技巧等有价值的内容。</p>
+          <p>A: 心路日志归当前账户。社区笔记在当前浏览器的演示社区中展示，可体验发帖、点赞和评论。</p>
         </div>
         <div class="faq-item">
           <h4>Q: 为什么有时候AI回复比较慢？</h4>
-          <p>A: AI服务由云端大模型提供支持，响应速度可能受网络状况和服务负载影响。如果长时间无响应，请检查网络连接后重试。</p>
+          <p>A: 演示使用预设咨询回答。开发者启用在线 AI 后，响应速度取决于服务和网络状况。</p>
         </div>
         <div class="faq-item">
           <h4>Q: 忘记密码怎么办？注册后能改密码吗？</h4>
-          <p>A: 目前版本密码存储在本地浏览器中，暂不支持找回密码和修改密码功能。请在注册时牢记密码，建议使用容易记住但不易被猜测的密码组合。后续版本将支持邮箱找回功能。</p>
+          <p>A: 当前账户暂不支持自助找回密码，请妥善保管。</p>
         </div>
         <div class="faq-item">
           <h4>Q: 换了浏览器或清除了缓存，数据还在吗？</h4>
-          <p>A: 数据存储在Supabase云端数据库，登录账号后自动加载。换浏览器或清除缓存不会丢失数据，只需重新登录即可。建议定期使用个人中心的"导出数据"功能进行本地备份。</p>
+          <p>A: {{ userStore.cloudMode ? "换设备后登录同一云端账号即可加载记录。也可在个人中心导出备份。" : "换浏览器或清除站点数据后，新环境没有原记录。可先到个人中心导出备份。" }}</p>
         </div>
       </div>
     </el-dialog>
@@ -163,7 +163,7 @@
     </el-dialog>
 
     <!-- 产品介绍弹窗 -->
-    <el-dialog v-model="showAbout" title="🏢 产品介绍" width="650px">
+    <el-dialog v-model="showAbout" title="🏢 产品介绍" width="min(650px, 94vw)">
       <div class="about-content">
         <div class="about-intro">
           <h3>关于 Offer捕手</h3>
@@ -177,12 +177,12 @@
             <li>📊 <strong>简历诊断</strong>：对标JD进行AI体检，从技能、经验、关键词等维度给出优化建议</li>
             <li>🤖 <strong>AI咨询</strong>：7×24小时AI职业顾问，配合MBTI/霍兰德/DISC测评辅助定位</li>
             <li>📝 <strong>心路日志</strong>：Flomo式轻量私密记录，日历看板回顾成长轨迹</li>
-            <li>👥 <strong>社区笔记</strong>：小红书式公开笔记社区，面经分享、经验交流、互助成长</li>
+            <li>👥 <strong>社区笔记</strong>：演示社区，体验分享面经、点赞和评论</li>
           </ul>
         </div>
         <div class="about-tech">
           <h4>🔬 技术架构</h4>
-          <p>前端基于 Vue 3 + Element Plus 构建，AI能力由硅基流动API（DeepSeek大模型）提供支持，数据层采用 Supabase 云端数据库 + 内存缓存方案，部署于 Vercel 全球CDN。所有AI功能均通过真实大模型API调用实现，确保诊断和咨询质量。</p>
+          <p>前端采用 Vue 3 和 Element Plus，云端账户通过 Supabase 同步数据，在线模型由硅基流动提供。本地体验使用关键词规则与示例回复。</p>
         </div>
         <div class="about-vision">
           <h4>🚀 产品愿景</h4>
@@ -192,55 +192,19 @@
     </el-dialog>
 
     <!-- 隐私政策弹窗 -->
-    <el-dialog v-model="showPrivacy" title="🔒 隐私政策" width="650px">
+    <el-dialog v-model="showPrivacy" title="🔒 隐私政策" width="min(650px, 94vw)">
       <div class="privacy-content">
-        <p class="update-date">最后更新日期：2026年6月</p>
-
-        <h4>一、数据收集与使用</h4>
-        <p>我们高度重视您的个人隐私保护。当您使用Offer捕手时：</p>
-        <ul>
-          <li>所有个人数据（简历、日志、笔记、对话记录等）均存储在Supabase云端数据库，使用HTTPS加密传输</li>
-          <li>您的数据仅在您登录后从云端加载，在您设备上临时缓存以提升访问速度</li>
-          <li>AI对话功能在使用时会将您输入的问题发送至AI服务接口，但对话内容不会被用于训练或改进AI模型</li>
-          <li>我们不会收集您的手机号、邮箱等敏感个人信息</li>
-          <li>登录仅需用户名，不关联任何真实身份信息</li>
-        </ul>
-
-        <h4>二、云端数据说明</h4>
-        <p>我们使用Supabase云端数据库存储以下数据，跨设备登录自动同步：</p>
-        <ul>
-          <li>简历、心路日志、社区笔记等用户生成内容</li>
-          <li>收藏、点赞等交互状态</li>
-          <li>AI对话历史记录</li>
-        </ul>
-        <p>您可以通过个人中心的"导出数据"功能导出备份所有数据。</p>
-
-        <h4>三、AI服务数据处理</h4>
-        <p>本平台的AI功能由第三方AI服务提供商（硅基流动）提供支持：</p>
-        <ul>
-          <li>AI对话和诊断功能会将您输入的文本发送至AI服务接口进行处理</li>
-          <li>发送的数据仅用于生成AI回复，不会被存储或用于其他目的</li>
-          <li>我们不会将您的个人信息与AI服务数据进行关联</li>
-        </ul>
-
-        <h4>四、第三方链接</h4>
-        <p>本平台包含指向第三方职业测评网站的链接（MBTI、霍兰德、DISC等），这些链接仅为方便您使用而提供。我们不对第三方网站的内容和隐私政策负责，建议您在使用前阅读其隐私政策。</p>
-
-        <h4>五、数据安全</h4>
-        <p>我们采取合理的技术措施保护您的数据安全，包括但不限于：</p>
-        <ul>
-          <li>所有数据传输使用HTTPS加密</li>
-          <li>不存储用户密码等敏感信息</li>
-          <li>数据隔离确保不同用户的数据互不可见</li>
-        </ul>
-
-        <h4>六、联系我们</h4>
-        <p>如您对本隐私政策有任何疑问或建议，请通过"联系我们"页面与我们取得联系。我们将尽快回复您的问题。</p>
+        <h4>账号与数据存储</h4>
+        <p>云端账户的私密简历、日志和对话按账号保存。社区发布的内容可公开浏览。本地体验记录与云端账户隔离，可在个人中心导出。</p>
+        <h4>示例与在线 AI</h4>
+        <p>作品集演示使用本地规则与预设咨询内容。仅在开发者主动启用在线 AI 后，所提交的简历、日志或对话文本才会发送给硅基流动处理。</p>
+        <h4>外部内容</h4>
+        <p>访问外部测评或加载笔记中的外链图片时，会连接对应第三方网站。</p>
       </div>
     </el-dialog>
 
     <!-- 服务条款弹窗 -->
-    <el-dialog v-model="showTerms" title="📜 服务条款" width="650px">
+    <el-dialog v-model="showTerms" title="📜 服务条款" width="min(650px, 94vw)">
       <div class="terms-content">
         <p class="update-date">最后更新日期：2026年6月</p>
 
@@ -283,6 +247,9 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
 
 const showGuide = ref(false)
 const showFAQ = ref(false)

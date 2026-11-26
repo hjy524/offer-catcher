@@ -21,8 +21,8 @@
               >
                 <div class="upload-icon">📁</div>
                 <p>点击或拖拽上传简历</p>
-                <p class="upload-tips">支持PDF、Word、图片格式，或粘贴纯文本</p>
-                <input ref="fileInput" type="file" accept=".pdf,.doc,.docx,.jpg,.png,.txt,.text" @change="handleFileUpload" hidden />
+                <p class="upload-tips">支持 TXT、可提取文字的 PDF，也可直接粘贴文本</p>
+                <input ref="fileInput" type="file" accept=".pdf,.txt,.text" @change="handleFileUpload" hidden />
               </div>
 
               <!-- 上传状态提示 -->
@@ -37,7 +37,7 @@
                   rows="6"
                 ></textarea>
                 <el-button type="primary" @click="analyzeText" :loading="isAnalyzing">
-                  AI解析文本内容
+                  解析文本内容
                 </el-button>
               </div>
             </div>
@@ -122,7 +122,7 @@
               <div v-else class="resumes-list">
                 <div v-for="resume in resumes" :key="resume.id" class="resume-item">
                   <div class="resume-info">
-                    <span class="resume-name">{{ resume.name || '未命名' }}的简历</span>
+                    <span class="resume-name">{{ resume.name ? resume.name + (resume.jdContent ? '' : '的简历') : (resume.title || '未命名简历') }}</span>
                     <span class="resume-date">{{ formatDate(resume.created_at) }}</span>
                   </div>
                   <div class="resume-actions">
@@ -140,8 +140,9 @@
     </div>
 
     <!-- 简历预览弹窗 -->
-    <el-dialog v-model="showPreview" title="简历预览" width="800px">
-      <div class="preview-content" v-if="previewData">
+    <el-dialog v-model="showPreview" title="简历预览" width="min(800px, 94vw)">
+      <pre v-if="previewData?.content && previewData.jdContent" class="preview-text">{{ previewData.content }}</pre>
+      <div class="preview-content" v-else-if="previewData">
         <h2 style="text-align: center; margin-bottom: 20px;">{{ previewData.name || '未命名' }}的简历</h2>
         <div class="preview-section">
           <h3>基本信息</h3>
@@ -232,7 +233,7 @@ onMounted(() => {
   const editId = localStorage.getItem('edit_resume_id')
   if (editId) {
     localStorage.removeItem('edit_resume_id')
-    const target = resumes.value.find(r => r.id === editId)
+    const target = resumes.value.find(r => String(r.id) === editId)
     if (target) {
       Object.assign(resumeForm, JSON.parse(JSON.stringify(target)))
       activeTab.value = 'create'
@@ -272,22 +273,19 @@ const processFile = async (file) => {
       text = await readFileAsText(file)
     } else if (file.type.includes('image') || /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(file.name)) {
       // 图片文件：提示用户使用文本粘贴方式
-      uploadStatus.value = { type: 'warning', icon: '⚠️', message: '图片格式简历暂不支持OCR识别，建议将内容粘贴到下方文本框中进行AI解析' }
+      uploadStatus.value = { type: 'warning', icon: '⚠️', message: '图片格式简历暂不支持OCR识别，建议将内容粘贴到下方文本框中进行解析' }
       return
     } else if (file.type.includes('pdf') || file.name.endsWith('.pdf')) {
       // PDF文件：使用 pdfjs 解析
       text = await readPDFFile(file)
       if (!text || text.trim().length < 10) {
-        uploadStatus.value = { type: 'warning', icon: '⚠️', message: 'PDF文件无法提取文字。建议将简历内容粘贴到下方文本框中进行AI解析' }
+        uploadStatus.value = { type: 'warning', icon: '⚠️', message: 'PDF文件无法提取文字。建议将简历内容粘贴到下方文本框中进行解析' }
         return
       }
     } else if (/\.(doc|docx)$/i.test(file.name)) {
       // Word文件：尝试读取
-      text = await readFileAsText(file)
-      if (!text || text.trim().length < 10) {
-        uploadStatus.value = { type: 'warning', icon: '⚠️', message: 'Word文件无法直接解析，建议将简历内容复制粘贴到下方文本框中进行AI解析' }
-        return
-      }
+      uploadStatus.value = { type: 'warning', icon: '⚠️', message: '请将 Word 内容复制到下方文本框，或另存为 PDF 后上传' }
+      return
     } else {
       text = await readFileAsText(file)
     }
@@ -297,16 +295,9 @@ const processFile = async (file) => {
       return
     }
 
-    uploadStatus.value = { type: 'info', icon: '🤖', message: 'AI正在解析简历内容...' }
+    uploadStatus.value = { type: 'info', icon: '🤖', message: '正在解析简历内容...' }
 
-    const result = await aiService.analyzeResume(text)
-
-    let parsedData
-    try {
-      parsedData = JSON.parse(result)
-    } catch {
-      parsedData = parseResumeFromText(text)
-    }
+    const parsedData = await parseResume(text)
 
     const parsedResume = {
       id: Date.now().toString(),
@@ -316,6 +307,7 @@ const processFile = async (file) => {
       graduationYear: parsedData.graduationYear || '',
       intent: parsedData.intent || '未识别求职意向',
       summary: parsedData.summary || '',
+      content: text,
       experience: parsedData.experience?.map(exp => {
         if (typeof exp === 'string') {
           return { company: exp, position: '', duration: '', description: exp }
@@ -373,7 +365,7 @@ try {
 const readPDFFile = async (file) => {
   try {
     const arrayBuffer = await file.arrayBuffer()
-    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer })
+    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false })
     const pdf = await loadingTask.promise
     let text = ''
 
@@ -439,6 +431,19 @@ const parseResumeFromText = (text) => {
   return result
 }
 
+async function parseResume(text) {
+  if (aiService.live) {
+    try {
+      const result = await aiService.analyzeResume(text)
+      const parsed = JSON.parse(result.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    } catch {
+      ElMessage.info('在线解析暂不可用，已改用本地规则提取')
+    }
+  }
+  return parseResumeFromText(text)
+}
+
 const analyzeText = async () => {
   if (!pasteContent.value.trim()) {
     ElMessage.warning('请输入简历内容')
@@ -448,16 +453,15 @@ const analyzeText = async () => {
   isAnalyzing.value = true
 
   try {
-    const result = await aiService.analyzeResume(pasteContent.value)
+    const parsedData = await parseResume(pasteContent.value)
 
-    let parsedData
-    try {
-      parsedData = JSON.parse(result)
-    } catch {
-      parsedData = parseResumeFromText(pasteContent.value)
-    }
-
+    resumeForm.id = undefined
+    resumeForm.content = undefined
+    resumeForm.jdContent = undefined
+    resumeForm.experience = []
+    resumeForm.projects = []
     resumeForm.name = parsedData.name || ''
+    resumeForm.graduationYear = parsedData.graduationYear || ''
     resumeForm.education = parsedData.education || ''
     resumeForm.major = parsedData.major || ''
     resumeForm.intent = parsedData.intent || ''
@@ -482,11 +486,11 @@ const analyzeText = async () => {
       })
     }
 
-    ElMessage.success('AI解析完成！请在表单中确认和修改')
+    ElMessage.success('解析完成！请在表单中确认和修改')
     activeTab.value = 'create'
   } catch (error) {
-    console.error('AI解析失败:', error)
-    ElMessage.error('AI解析失败，请重试')
+    console.error('解析失败:', error)
+    ElMessage.error('解析失败，请重试')
   } finally {
     isAnalyzing.value = false
   }
@@ -530,12 +534,12 @@ const saveResume = () => {
   }
 
   const newResume = {
-    id: Date.now().toString(),
     ...JSON.parse(JSON.stringify(resumeForm)),
+    id: resumeForm.id || Date.now().toString(),
     created_at: new Date().toISOString()
   }
 
-  const allResumes = userStore.loadResumes()
+  const allResumes = userStore.loadResumes().filter(item => item.id !== newResume.id)
   allResumes.push(newResume)
   userStore.saveResumes(allResumes)
   // 按创建时间倒序排列
@@ -587,11 +591,11 @@ const downloadResume = (resume) => {
     content += resume.skills.join(' | ') + '\n'
   }
 
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+  const blob = new Blob([resume.content || content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `${resume.name || '简历'}.txt`
+  a.download = `${resume.name || resume.title || '简历'}.txt`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
@@ -628,6 +632,7 @@ const formatDate = (date) => {
 </script>
 
 <style scoped>
+.preview-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .resume-page {
   padding: 80px 0 50px;
 }

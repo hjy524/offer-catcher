@@ -21,7 +21,7 @@
         <div class="nav-right">
           <div v-if="userStore.isLoggedIn" class="user-area">
             <span class="user-name">👋 {{ userStore.user?.username }}</span>
-            <router-link to="/user" class="user-avatar">
+            <router-link to="/user" class="user-avatar" aria-label="个人中心">
               {{ userStore.user?.username?.charAt(0)?.toUpperCase() || 'U' }}
             </router-link>
           </div>
@@ -35,7 +35,7 @@
     <!-- 登录/注册弹窗 -->
     <el-dialog
       v-model="showLoginModal"
-      width="420px"
+      width="min(420px, 92vw)"
       :close-on-click-modal="false"
       append-to-body
     >
@@ -52,10 +52,10 @@
         </div>
       </template>
 
-      <div class="login-content">
+      <div class="login-content" @keyup.esc="showLoginModal = false">
         <div class="login-icon">🎯</div>
         <p class="login-desc">
-          {{ authMode === 'login' ? '登录你的账户' : '创建新账户' }}
+          {{ authMode === 'login' ? '登录你的账户' : '创建求职账户' }}
         </p>
         <el-input
           v-model="authForm.username"
@@ -79,6 +79,7 @@
         </p>
       </div>
       <template #footer>
+        <el-button v-if="userStore.cloudMode" @click="userStore.startDemo(); showLoginModal = false">本地体验</el-button>
         <el-button @click="showLoginModal = false">取消</el-button>
         <el-button type="primary" :loading="authLoading" @click="handleAuth">
           {{ authMode === 'login' ? '登录' : '注册' }}
@@ -89,7 +90,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 
@@ -115,23 +116,6 @@ const navItems = [
   { name: '求职干货', path: '/article' }
 ]
 
-// 初始化用户状态
-onMounted(() => {
-  try {
-    const oldData = localStorage.getItem('offer_catcher_user')
-    if (oldData) {
-      const parsed = JSON.parse(oldData)
-      if (!parsed.username || !parsed.id) {
-        localStorage.removeItem('offer_catcher_user')
-      }
-    }
-  } catch (e) {
-    localStorage.removeItem('offer_catcher_user')
-  }
-
-  userStore.initUser()
-})
-
 const handleAuth = async () => {
   const username = authForm.value.username.trim()
   const password = authForm.value.password
@@ -155,9 +139,8 @@ const handleAuth = async () => {
       showLoginModal.value = false
       authForm.value = { username: '', password: '' }
     }
-  } catch (e) {
-    authError.value = '操作失败，请重试'
-    console.error('Auth error:', e)
+  } catch (error) {
+    authError.value = error.message || '操作失败，请重试'
   } finally {
     authLoading.value = false
   }
@@ -329,5 +312,10 @@ const handleAuth = async () => {
 .auth-tab.active {
   color: #2563eb;
   border-bottom-color: #2563eb;
+}
+@media (max-width: 1024px) {
+  .nav-content { height: 100px; flex-wrap: wrap; align-content: center; row-gap: 5px; }
+  .nav-menu { order: 3; width: 100%; overflow-x: auto; gap: 3px; }
+  .nav-item { flex: 0 0 auto; padding: 6px 11px; }
 }
 </style>

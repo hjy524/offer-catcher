@@ -7,9 +7,9 @@
           <div class="header-top">
             <div>
               <h2>🎯 AI职业规划顾问</h2>
-              <p class="subtitle">帮你梳理职业方向，解答求职疑惑</p>
+              <p class="subtitle">{{ aiService.live ? "帮你梳理职业方向，解答求职疑惑" : "演示模式 · 根据问题展示预设的求职建议" }}</p>
             </div>
-            <el-button type="warning" plain size="small" @click="clearConversation">🔄 新话题</el-button>
+            <el-button type="warning" plain size="small" :disabled="isLoading" @click="clearConversation">🔄 新话题</el-button>
           </div>
         </div>
 
@@ -213,7 +213,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, computed } from 'vue'
+import { ref, onMounted, nextTick, computed, watch } from 'vue'
 import { aiService } from '@/utils/aiService'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -295,7 +295,9 @@ const testLinks = [
 ]
 
 // 加载历史对话
-onMounted(() => {
+function restoreConversation() {
+  messages.value = []
+  conversationHistory.value = []
   const saved = userStore.loadAIChat()
   if (saved && saved.length > 0) {
     messages.value = saved
@@ -304,17 +306,21 @@ onMounted(() => {
   const savedTags = userStore.loadCareerTags()
   if (savedTags) careerTags.value = savedTags
   loadConversationHistory()
-})
+}
+
+watch(() => userStore.user?.id, restoreConversation)
+onMounted(restoreConversation)
 
 // 发送消息（流式输出）
 const sendMessage = async () => {
-  if (!inputMessage.value.trim()) return
+  if (isLoading.value || !inputMessage.value.trim()) return
 
   if (!userStore.isLoggedIn) {
     ElMessage.warning('请先登录后再使用AI咨询功能')
     return
   }
 
+  const userId = userStore.user.id
   const userMessage = {
     role: 'user',
     content: inputMessage.value.trim(),
@@ -334,8 +340,8 @@ const sendMessage = async () => {
 
   try {
     const history = messages.value
-      .filter(m => m.role !== 'user' || m !== userMessage)
-      .slice(0, -1) // exclude the empty assistant message
+      .slice(0, assistantIdx - 1)
+      .slice(-40)
       .map(m => ({ role: m.role, content: m.content }))
 
     // 构建system prompt
@@ -346,14 +352,15 @@ const sendMessage = async () => {
     ]
 
     await aiService.chatStream(fullMessages, (chunk) => {
+      if (userStore.user?.id !== userId) return
       messages.value[assistantIdx].content += chunk
       nextTick(() => scrollToBottom())
     })
 
-    userStore.saveAIChat(messages.value)
+    if (userStore.user?.id === userId) userStore.saveAIChat(messages.value)
   } catch (error) {
     console.error('AI调用失败:', error)
-    messages.value[assistantIdx].content = '抱歉，AI服务暂时不可用，请稍后再试。'
+    if (userStore.user?.id === userId) messages.value[assistantIdx].content = error.message || 'AI 服务暂时不可用，请稍后再试。'
   } finally {
     isLoading.value = false
     await nextTick()
@@ -365,13 +372,10 @@ const sendMessage = async () => {
 const conversationHistory = ref([]) // { id, title, messages, time }
 
 const loadConversationHistory = () => {
-  if (!userStore.isLoggedIn) return
-  const saved = localStorage.getItem(`offer_catcher_conv_hist_${userStore.user.id}`)
-  conversationHistory.value = saved ? JSON.parse(saved) : []
+  conversationHistory.value = userStore.loadConversationHistory()
 }
 const saveConversationHistory = () => {
-  if (!userStore.isLoggedIn) return
-  localStorage.setItem(`offer_catcher_conv_hist_${userStore.user.id}`, JSON.stringify(conversationHistory.value))
+  if (userStore.isLoggedIn) userStore.saveConversationHistory(conversationHistory.value)
 }
 
 const clearConversation = () => {

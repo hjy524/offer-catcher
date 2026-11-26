@@ -39,7 +39,7 @@
             />
             <el-input v-model="editCover" placeholder="配图URL（可选）" class="edit-input" />
             <div class="edit-actions">
-              <el-button type="primary" @click="saveEdit">保存</el-button>
+              <el-button type="primary" :loading="cloudBusy" @click="saveEdit">保存</el-button>
               <el-button @click="cancelEdit">取消</el-button>
             </div>
           </div>
@@ -53,7 +53,7 @@
             <el-button
               :type="isLiked ? 'primary' : 'default'"
               round
-              @click="toggleLike"
+              :disabled="cloudBusy" @click="toggleLike"
             >
               {{ isLiked ? '👍 已赞' : '👍 点赞' }} {{ note.likes }}
             </el-button>
@@ -85,7 +85,7 @@
             </div>
             <div class="comment-input">
               <el-input v-model="newComment" placeholder="写下你的评论..." @keyup.enter="submitComment" />
-              <el-button type="primary" @click="submitComment">发送</el-button>
+              <el-button type="primary" :loading="cloudBusy" @click="submitComment">发送</el-button>
             </div>
           </div>
         </div>
@@ -250,7 +250,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
@@ -427,12 +427,13 @@ const loadNoteData = () => {
   })
 
   const found = allNotes.value.find(n => n.id === noteId)
+  note.value = null
   if (found) {
     note.value = JSON.parse(JSON.stringify(found))
   }
 
   likedNotes.value = userStore.loadLikedNotes() || []
-  favoritedNotes.value = userStore.loadFavorites() || []
+  favoritedNotes.value = userStore.loadFavoriteNotes() || []
   journals.value = userStore.loadJournals() || []
 }
 
@@ -449,9 +450,36 @@ const switchNote = (item) => {
 }
 
 // 点赞、收藏、编辑、评论
-const toggleLike = () => {
+const cloudBusy = ref(false)
+
+async function cloudChange(operation, value) {
+  if (cloudBusy.value) return false
+  const id = note.value.id
+  cloudBusy.value = true
+  try {
+    const updated = await userStore.updateCloudNote(operation, id, value)
+    if (note.value?.id === id) note.value = updated
+    return true
+  } catch (error) {
+    ElMessage.error(error.message)
+    return false
+  } finally {
+    cloudBusy.value = false
+  }
+}
+
+const toggleLike = async () => {
   if (!userStore.isLoggedIn) { ElMessage.warning('请先登录'); return }
-  const idx = likedNotes.value.indexOf(note.value.id)
+  const id = note.value.id
+  const idx = likedNotes.value.indexOf(id)
+  if (userStore.isCloudUser) {
+    if (await cloudChange('like', idx < 0)) {
+      const next = idx < 0 ? [...likedNotes.value, id] : likedNotes.value.filter(item => item !== id)
+      likedNotes.value = next
+      userStore.setCloudLikedNotes(next)
+    }
+    return
+  }
   if (idx > -1) { likedNotes.value.splice(idx, 1); note.value.likes-- }
   else { likedNotes.value.push(note.value.id); note.value.likes++; ElMessage.success('点赞成功') }
   userStore.saveLikedNotes(likedNotes.value)
@@ -463,7 +491,7 @@ const toggleFavorite = () => {
   const idx = favoritedNotes.value.indexOf(note.value.id)
   if (idx > -1) { favoritedNotes.value.splice(idx, 1); ElMessage.info('已取消收藏') }
   else { favoritedNotes.value.push(note.value.id); ElMessage.success('收藏成功') }
-  userStore.saveFavorites(favoritedNotes.value)
+  userStore.saveFavoriteNotes(favoritedNotes.value)
 }
 
 const startEdit = () => {
@@ -474,16 +502,23 @@ const startEdit = () => {
   isEditing.value = true
 }
 
-const saveEdit = () => {
+const saveEdit = async () => {
   if (!editTitle.value.trim() || !editContent.value.trim()) {
     ElMessage.warning('标题和内容不能为空')
     return
   }
-  note.value.title = editTitle.value.trim()
-  note.value.category = editCategory.value || '其他'
-  note.value.content = editContent.value.trim()
-  note.value.cover = editCover.value.trim()
-  syncNoteToStore()
+  const edit = {
+    title: editTitle.value.trim(),
+    category: editCategory.value || '其他',
+    content: editContent.value.trim(),
+    cover: editCover.value.trim()
+  }
+  if (userStore.isCloudUser) {
+    if (!(await cloudChange('edit', edit))) return
+  } else {
+    Object.assign(note.value, edit)
+    syncNoteToStore()
+  }
   isEditing.value = false
   ElMessage.success('笔记已更新')
 }
@@ -504,9 +539,16 @@ const syncNoteToStore = () => {
   if (idx2 > -1) { myNotes[idx2] = JSON.parse(JSON.stringify(note.value)); userStore.saveMyNotes(myNotes) }
 }
 
-const submitComment = () => {
+const submitComment = async () => {
   if (!userStore.isLoggedIn) { ElMessage.warning('请先登录'); return }
   if (!newComment.value.trim()) { ElMessage.warning('请输入评论内容'); return }
+  if (userStore.isCloudUser) {
+    if (await cloudChange('comment', newComment.value.trim())) {
+      newComment.value = ''
+      ElMessage.success('评论成功')
+    }
+    return
+  }
   const comment = { id: Date.now(), author: userStore.user.username, content: newComment.value.trim(), time: new Date().toLocaleString() }
   if (!note.value.comments) note.value.comments = []
   note.value.comments.push(comment)
@@ -564,15 +606,17 @@ const toggleCalDate = (day) => {
   }
 }
 
-// 当路由变化时重新加载
-watch(() => route.params.id, () => {
-  loadNoteData()
+watch(() => route.params.id, async () => {
   isMineMode.value = route.query.mine === 'true'
-})
-
-onMounted(() => {
+  if (userStore.cloudMode) {
+    try {
+      await userStore.refreshCommunityNotes()
+    } catch (error) {
+      ElMessage.error(error.message)
+    }
+  }
   loadNoteData()
-})
+}, { immediate: true })
 </script>
 
 <style scoped>

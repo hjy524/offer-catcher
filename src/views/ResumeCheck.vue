@@ -3,7 +3,7 @@
     <div class="container">
       <div class="page-header">
         <h1>JD简历诊断优化</h1>
-        <p>粘贴岗位JD，AI为您的简历进行全面体检并提供优化建议</p>
+        <p>{{ aiService.live ? "对照目标岗位，获得简历诊断与改写建议" : "本地规则对比简历和岗位要求，查看关键词覆盖与改写提示" }}</p>
       </div>
 
       <div class="main-content">
@@ -29,18 +29,19 @@
 
           <div class="action-row">
             <el-button type="primary" size="large" @click="runDiagnose" :loading="isDiagnosing">
-              🔍 AI智能诊断
+              🔍 开始诊断
             </el-button>
           </div>
         </div>
 
         <!-- 诊断结果区域 -->
         <div v-if="diagnoseResult" class="result-section">
+          <p class="result-source">报告来源 · {{ diagnoseResult.source }}</p>
           <div class="result-header">
             <h3>🏥 诊断报告</h3>
             <div class="score-display">
               <span class="score-value" :class="scoreClass">{{ diagnoseResult.score }}</span>
-              <span class="score-label">综合匹配度</span>
+              <span class="score-label">{{ diagnoseResult.source === "在线 AI" ? "综合匹配度" : "关键词覆盖度" }}</span>
             </div>
           </div>
 
@@ -61,7 +62,7 @@
           </div>
 
           <!-- 冗余内容 -->
-          <div class="result-card info">
+          <div v-if="diagnoseResult.redundantItems.length" class="result-card info">
             <h4>📝 冗余无效内容</h4>
             <ul>
               <li v-for="(item, idx) in diagnoseResult.redundantItems" :key="idx">{{ item }}</li>
@@ -82,16 +83,16 @@
           <!-- 优化按钮 -->
           <div class="optimize-section">
             <el-button type="primary" @click="runOptimize" :loading="isOptimizing">
-              ✨ AI优化简历
+              {{ aiService.live ? "AI 优化简历" : "生成 STAR 改写提纲" }}
             </el-button>
           </div>
 
           <!-- 优化结果 -->
           <div v-if="optimizedResume" class="optimized-section">
-            <h3>🎨 优化后的简历</h3>
+            <h3>{{ aiService.live ? "优化后的简历" : "STAR 改写提纲" }}</h3>
             <div v-html="formatMarkdown(optimizedResume)" class="resume-preview optimized-markdown"></div>
             <div class="resume-actions">
-              <el-button type="primary" @click="saveOptimized">保存优化版本</el-button>
+              <el-button type="primary" @click="saveOptimized">保存到简历管理</el-button>
               <el-button @click="downloadResume">下载TXT</el-button>
             </div>
           </div>
@@ -119,6 +120,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { aiService } from '@/utils/aiService'
 import { useUserStore } from '@/stores/user'
@@ -132,7 +134,13 @@ const isDiagnosing = ref(false)
 const isOptimizing = ref(false)
 
 // 自动填充：从岗位匹配页跳转过来时带JD信息
+const route = useRoute()
 onMounted(() => {
+  if (route.query.example === "pm") {
+    jdContent.value = exampleJDs[2].content
+    resumeContent.value = "姓名：林同学（示例）\n学历：本科\n求职意向：产品经理实习\n项目经历：参与校园二手平台改版，访谈 8 位同学，完成需求分析和原型设计。使用 Figma 制作发布流程，组织 5 次可用性测试。"
+    return
+  }
   const selectedJob = localStorage.getItem('selectedJob')
   if (selectedJob) {
     try {
@@ -158,8 +166,12 @@ onMounted(() => {
     const resumes = userStore.loadResumes()
     if (resumes && resumes.length > 0) {
       // 按创建时间降序排列，取最新的
-      const sorted = [...resumes].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
+      const sorted = [...resumes].sort((a, b) => new Date(b.created_at || b.createdAt || 0) - new Date(a.created_at || a.createdAt || 0))
       const latest = sorted[0]
+      if (latest.content) {
+        resumeContent.value = latest.content
+        return
+      }
       const parts = []
       if (latest.name) parts.push(`姓名：${latest.name}`)
       if (latest.education) parts.push(`学历：${latest.education}`)
@@ -255,7 +267,7 @@ const extractJSON = (text) => {
 /**
  * Calculate a rough score by keyword matching between JD and resume
  */
-const calculateKeywordScore = (jd, resume) => {
+const keywordDiagnosis = (jd, resume) => {
   const jdLower = jd.toLowerCase()
   const resumeLower = resume.toLowerCase()
 
@@ -288,38 +300,46 @@ const calculateKeywordScore = (jd, resume) => {
     'html', 'css', 'webpack', 'vite', 'git', 'linux', 'aws', 'gcp',
     'azure', 'figma', 'sql', 'nosql', 'microservice', 'restful', 'api',
     'ci/cd', 'agile', 'scrum', 'devops', 'machine learning', 'deep learning',
-    'nlp', 'cv', 'data analysis', 'product', 'design', 'ui', 'ux'
+    'nlp', 'cv', 'data analysis', 'product', 'design', 'ui', 'ux',
+    '产品经理', '需求分析', '用户调研', '原型设计', '数据分析', '功能规划', '用户反馈', '实习'
   ]
   techKeywords.forEach(kw => {
-    if (jdLower.includes(kw)) jdKeywords.add(kw)
+    if (containsTerm(jdLower, kw)) jdKeywords.add(kw)
   })
 
   // Also extract degree requirements
   const degreeMatch = jdLower.match(/(本科|硕士|博士|大专|研究生)/)
   if (degreeMatch) jdKeywords.add(degreeMatch[1])
 
-  if (jdKeywords.size === 0) return 50 // default mid score
-
-  let matched = 0
-  jdKeywords.forEach(kw => {
-    if (resumeLower.includes(kw)) matched++
-  })
-
-  const rawScore = (matched / jdKeywords.size) * 100
-  // Scale: 0-100 but bias slightly toward realism
-  return Math.min(95, Math.max(10, Math.round(rawScore)))
+  const meetItems = [...jdKeywords].filter(term => containsTerm(resumeLower, term))
+  const missingItems = [...jdKeywords].filter(term => !containsTerm(resumeLower, term))
+  return {
+    source: '本地关键词比对',
+    score: jdKeywords.size ? Math.round(100 * meetItems.length / jdKeywords.size) : 0,
+    meetItems,
+    missingItems,
+    redundantItems: [],
+    suggestions: jdKeywords.size
+      ? ['对照岗位要求补充已有经历，写清行动和可核实的结果。未命中关键词不代表缺乏对应能力。']
+      : ['岗位描述中暂未识别到可比对的关键词，请补充技能或学历要求。']
+  }
 }
 
 /**
  * Parse AI response for diagnosis, whether JSON or plain text
  */
+function containsTerm(text, term) {
+  if (!/^[a-z]+$/.test(term)) return text.includes(term)
+  return new RegExp('(?:^|[^a-z0-9])' + term + '(?:$|[^a-z0-9])').test(text)
+}
+
 const parseDiagnosisResponse = (responseText, jd, resume) => {
   // Try extracting structured JSON
   const parsed = extractJSON(responseText)
   if (parsed && typeof parsed === 'object') {
     const score = typeof parsed.score === 'number'
       ? Math.min(100, Math.max(0, parsed.score))
-      : calculateKeywordScore(jd, resume)
+      : keywordDiagnosis(jd, resume).score
 
     return {
       score,
@@ -331,7 +351,7 @@ const parseDiagnosisResponse = (responseText, jd, resume) => {
   }
 
   // Fallback: parse text-based response and calculate keyword score
-  const score = calculateKeywordScore(jd, resume)
+  const score = keywordDiagnosis(jd, resume).score
 
   const lines = responseText.split('\n').filter(l => l.trim())
   const meetItems = []
@@ -381,31 +401,40 @@ const runDiagnose = async () => {
   }
 
   // Check AI configuration
-  const configStatus = aiService.getConfigStatus()
-  if (!configStatus.configured) {
-    ElMessage.warning('AI服务未配置，请在 .env.local 中设置 VITE_AI_API_KEY，当前使用模拟数据')
-  }
 
+  const userId = userStore.user?.id
+  const resume = resumeContent.value
+  const jd = jdContent.value
   isDiagnosing.value = true
   diagnoseResult.value = null
   optimizedResume.value = ''
 
   try {
-    const response = await aiService.diagnoseResume(resumeContent.value, jdContent.value)
-    const result = parseDiagnosisResponse(response, jdContent.value, resumeContent.value)
+    let result
+    if (aiService.live) {
+      try {
+        const response = await aiService.diagnoseResume(resume, jd)
+        result = { ...parseDiagnosisResponse(response, jd, resume), source: '在线 AI' }
+      } catch {
+        ElMessage.info('在线 AI 暂不可用，已改用本地关键词诊断')
+      }
+    }
+    result ||= keywordDiagnosis(jd, resume)
     diagnoseResult.value = result
 
     // Save diagnosis history to userStore
-    if (userStore.isLoggedIn) {
+    if (userId && userStore.user?.id === userId) {
       const history = userStore.loadDiagnoseHistory()
       history.unshift({
         id: Date.now(),
-        jdContent: jdContent.value.slice(0, 100),
-        resumeContent: resumeContent.value.slice(0, 100),
+        jdContent: jd,
+        resumeContent: resume,
         score: result.score,
+        source: result.source,
         meetItems: result.meetItems,
         missingItems: result.missingItems,
         suggestions: result.suggestions,
+        redundantItems: result.redundantItems,
         createdAt: new Date().toISOString()
       })
       // Keep last 50 records
@@ -427,7 +456,10 @@ const runOptimize = async () => {
   optimizedResume.value = ''
 
   try {
-    const response = await aiService.optimizeResume(resumeContent.value, jdContent.value)
+    const response = aiService.live
+      ? await aiService.optimizeResume(resumeContent.value, jdContent.value)
+      : '## 原始简历\n' + resumeContent.value.trim() +
+        '\n\n## STAR 改写提纲\n- 情境：说明项目背景和目标。\n- 任务：写清自己的职责。\n- 行动：保留与岗位要求相关的做法。\n- 结果：补充有依据的数据或交付物。'
     // The optimization returns plain text (the optimized resume)
     optimizedResume.value = response || '优化结果为空，请重试'
   } catch (error) {
@@ -444,39 +476,16 @@ const saveOptimized = () => {
     return
   }
 
-  if (userStore.isLoggedIn) {
-    const resumes = userStore.loadResumes()
-    resumes.unshift({
-      id: Date.now(),
-      title: `优化简历 - ${jdContent.value.slice(0, 20)}...`,
-      content: optimizedResume.value,
-      jdContent: jdContent.value,
-      score: diagnoseResult.value?.score || 0,
-      createdAt: new Date().toISOString()
-    })
-    // Keep last 20 resumes
-    if (resumes.length > 20) resumes.length = 20
-    userStore.saveResumes(resumes)
-    ElMessage.success('简历已保存到我的简历中')
-  } else {
-    // Save to localStorage directly even if not logged in
-    try {
-      const existing = JSON.parse(localStorage.getItem('offer_catcher_guest_resumes') || '[]')
-      existing.unshift({
-        id: Date.now(),
-        title: `优化简历 - ${jdContent.value.slice(0, 20)}...`,
-        content: optimizedResume.value,
-        jdContent: jdContent.value,
-        score: diagnoseResult.value?.score || 0,
-        createdAt: new Date().toISOString()
-      })
-      if (existing.length > 10) existing.length = 10
-      localStorage.setItem('offer_catcher_guest_resumes', JSON.stringify(existing))
-      ElMessage.success('简历已保存（登录后可同步到账户）')
-    } catch {
-      ElMessage.error('保存失败')
-    }
-  }
+  const resumes = userStore.loadResumes()
+  userStore.saveResumes([{
+    id: Date.now().toString(),
+    name: aiService.live ? '岗位优化简历' : 'STAR 改写提纲',
+    content: optimizedResume.value,
+    jdContent: jdContent.value,
+    score: diagnoseResult.value?.score || 0,
+    created_at: new Date().toISOString()
+  }, ...resumes].slice(0, 20))
+  ElMessage.success('已保存到简历管理')
 }
 
 const downloadResume = () => {
@@ -500,6 +509,7 @@ const downloadResume = () => {
 </script>
 
 <style scoped>
+.result-source { margin-bottom: 12px; color: #475569; font-size: 14px; }
 .resume-check-page {
   padding: 80px 0 50px;
 }

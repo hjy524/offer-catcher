@@ -1,145 +1,71 @@
-import axios from 'axios'
+import { backendConfig, apiRequest } from '@/utils/backend'
+import { useUserStore } from '@/stores/user'
 
-// ===========================================
-// AI 大模型配置
-// ===========================================
-const aiApiKey = import.meta.env.VITE_AI_API_KEY || ''
-const aiApiUrl = import.meta.env.VITE_AI_API_URL || 'https://api.siliconflow.cn/v1/chat/completions'
-const aiModel = import.meta.env.VITE_AI_MODEL || 'deepseek-ai/DeepSeek-V3'
-
-const isConfigured = !!aiApiKey && aiApiKey !== 'your-siliconflow-api-key'
-
-// 标记是否在本次会话中使用过真实 API
-let _hasEverSucceeded = false
-let _lastError = ''
-
-console.log('[AI服务] 模型:', aiModel, '| 已配置:', isConfigured, '| Key前缀:', aiApiKey ? aiApiKey.slice(0, 8) + '...' : '无')
+function demoReply(text) {
+  if (/面试|面经/.test(text)) {
+    return '### 面试准备示例\n1. 选一个与目标岗位相关的项目。\n2. 用 STAR 说明背景、你的职责、实际行动和结果。\n3. 准备回答「为什么这么做」和「重做一次会改什么」。'
+  }
+  if (/简历|JD|投递/.test(text)) {
+    return '### 简历检查示例\n先挑一个真实的目标岗位，把它的要求分为必需项和加分项。再给每个必需项对应一段已有经历。可以用本站的简历诊断找出关键词缺口。'
+  }
+  return '### 职业探索示例\n列出两个感兴趣的岗位，各找三条岗位描述。比较日常工作、入门要求和你已有的经历，选一个方向做一项一周内能完成的小练习。'
+}
 
 export const aiService = {
-  /** 基础对话（非流式） */
-  async chat(messages) {
-    if (!isConfigured) return this.mockResponse(messages)
-    try {
-      const response = await axios.post(aiApiUrl, {
-        model: aiModel, messages, max_tokens: 2048, temperature: 0.7, stream: false
-      }, {
-        headers: { 'Authorization': `Bearer ${aiApiKey}`, 'Content-Type': 'application/json' },
-        timeout: 30000
-      })
-      _hasEverSucceeded = true
-      return response.data.choices[0].message.content
-    } catch (error) {
-      _lastError = error.message
-      console.error('[AI服务] API调用失败:', error.message)
-      if (error.response) {
-        console.error('[AI服务] 状态码:', error.response.status, '| 响应:', JSON.stringify(error.response.data).slice(0, 200))
-      }
-      return this.mockResponse(messages)
-    }
+  get live() {
+    return backendConfig.ai && (!backendConfig.cloud || useUserStore().isCloudUser)
   },
 
-  /** 流式对话 - 使用 fetch + SSE 解析 */
+  async chat(messages) {
+    if (!this.live) return demoReply(messages.at(-1)?.content || '')
+    const { content } = await apiRequest('ai', { method: 'POST', data: { messages }, timeout: 95000 })
+    return content
+  },
+
   async chatStream(messages, onChunk) {
-    if (!isConfigured) {
-      const mockText = this.mockResponse(messages)
-      // 模拟流式输出
-      for (let i = 0; i < mockText.length; i += 3) {
-        onChunk(mockText.slice(i, i + 3))
-        await new Promise(r => setTimeout(r, 30))
-      }
-      return mockText
+    if (!this.live) {
+      const content = await this.chat(messages)
+      onChunk(content)
+      return content
     }
-
+    const response = await fetch('/api/offer/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, stream: true }),
+      signal: AbortSignal.timeout(95000)
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}))
+      throw new Error(body.message || 'AI 服务请求失败')
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let pending = ''
+    let text = ''
     try {
-      // 添加 AbortController 实现超时控制
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), 30000)
-
-      const response = await fetch(aiApiUrl, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${aiApiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: aiModel,
-          messages,
-          max_tokens: 2048,
-          temperature: 0.7,
-          stream: true
-        }),
-        signal: controller.signal
-      })
-      clearTimeout(timeoutId)
-
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let fullText = ''
-      let buffer = ''
-
       while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-
+        const { value, done } = await reader.read()
+        pending += value || ''
+        const lines = pending.split('\n')
+        pending = done ? '' : lines.pop()
         for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const data = line.slice(6).trim()
-            if (data === '[DONE]') continue
-            try {
-              const json = JSON.parse(data)
-              const delta = json.choices?.[0]?.delta?.content
-              if (delta) {
-                fullText += delta
-                onChunk(delta)
-              }
-            } catch { /* skip malformed JSON */ }
+          if (!line.startsWith('data:')) continue
+          const payload = line.slice(5).trim()
+          if (payload === '[DONE]') {
+            if (!text.trim()) throw new Error('AI 服务未返回有效内容')
+            return text
+          }
+          if (!payload) continue
+          const chunk = JSON.parse(payload).choices?.[0]?.delta?.content
+          if (chunk) {
+            text += chunk
+            onChunk(chunk)
           }
         }
+        if (done) throw new Error('AI 回复中断，请重试')
       }
-      return fullText
-    } catch (error) {
-      console.error('流式AI调用失败:', error.message)
-      // fallback to non-streaming - 调用 onChunk 让前端收到回复
-      const fallbackText = await this.chat(messages)
-      if (fallbackText) {
-        onChunk(fallbackText)
-      }
-      return fallbackText
+    } finally {
+      await reader.cancel().catch(() => {})
     }
-  },
-
-  mockResponse(messages) {
-    const lastMessage = messages[messages.length - 1]
-    const content = lastMessage?.content || ''
-
-    if (content.includes('简历') || content.includes('resume')) {
-      return JSON.stringify({
-        name: '示例用户', education: '本科', major: '计算机科学与技术',
-        experience: ['前端开发实习'], projects: ['校园管理系统'],
-        skills: ['Vue', 'JavaScript', 'Python'], intent: '前端开发工程师'
-      })
-    }
-    if (content.includes('匹配') || content.includes('match')) {
-      return JSON.stringify({
-        matches: [
-          { job_id: '1', score: 85, highlights: ['技能匹配', '专业对口'], weaknesses: ['经验不足'] },
-          { job_id: '2', score: 72, highlights: ['基础扎实'], weaknesses: ['缺少项目经验'] }
-        ]
-      })
-    }
-    if (content.includes('诊断') || content.includes('diagnose')) {
-      return JSON.stringify({
-        score: 78, meetItems: ['学历符合', '技能匹配'], missingItems: ['缺少大厂实习', '项目描述不详细'],
-        redundantItems: ['个人爱好过长'], suggestions: ['用STAR法则描述项目', '突出技术栈', '量化成果']
-      })
-    }
-    return '感谢您的咨询！作为AI职业规划顾问，我建议：\n\n1. 明确职业兴趣和优势\n2. 根据目标岗位提升技能\n3. 积累项目经验并优化简历\n4. 多参与面试积累经验\n\n请问您对哪个方向比较感兴趣？'
   },
 
   async analyzeResume(text) {
@@ -158,7 +84,7 @@ export const aiService = {
   },
 
   async optimizeResume(resumeText, jdText) {
-    const prompt = `请根据JD优化简历内容，按STAR法则重写经历部分：\n\nJD：${jdText}\n\n原始简历：${resumeText}\n\n输出优化后的完整简历文本（Markdown格式）。`
+    const prompt = `请根据JD优化简历内容，按STAR法则重写经历部分：\n\nJD：${jdText}\n\n原始简历：${resumeText}\n\n保留原文中能核实的事实，不得编造经历或数字。输出优化后的完整简历文本（Markdown格式）。`
     return this.chat([{ role: 'user', content: prompt }])
   },
 
@@ -169,15 +95,5 @@ export const aiService = {
     }
     const messages = [systemPrompt, ...history.map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.content })), { role: 'user', content: userInput }]
     return this.chat(messages)
-  },
-
-  getConfigStatus() {
-    return {
-      configured: isConfigured,
-      model: aiModel,
-      hasSucceeded: _hasEverSucceeded,
-      lastError: _lastError,
-      keyPreview: aiApiKey ? aiApiKey.slice(0, 8) + '...' : '未设置'
-    }
   }
 }

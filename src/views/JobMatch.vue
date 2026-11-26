@@ -3,7 +3,10 @@
     <div class="container">
       <div class="page-header">
         <h1>岗位智能匹配</h1>
-        <p>基于您的简历画像，AI为您精准匹配适配岗位</p>
+        <p>示例岗位 · 根据{{ userStore.loadResumes().length ? '最新简历' : '示例简历' }}的关键词估算匹配度</p>
+        <el-button v-if="aiService.live && latestResume" class="ai-match-button" type="primary"
+          :loading="matching" @click="runAIMatch">AI 评估当前岗位</el-button>
+        <p v-if="aiScores.size" class="ai-match-summary">AI 已评估 {{ aiScores.size }} 个岗位，其他岗位使用关键词规则。</p>
       </div>
 
       <!-- 筛选栏 -->
@@ -157,7 +160,6 @@
             <el-option label="法务/合规" value="法务" />
           </el-select>
         </div>
-        <el-button type="primary" @click="applyFilters">筛选</el-button>
       </div>
 
       <!-- 匹配结果统计 -->
@@ -195,16 +197,16 @@
                   <h4>{{ item.job.name }}</h4>
                   <p>{{ item.job.company }} · {{ item.job.location }}</p>
                 </div>
-                <div class="match-score high">{{ item.score }}%</div>
+                <div class="match-score high">{{ item.online ? 'AI ' : '' }}{{ item.score }}%</div>
               </div>
               <div class="job-salary">{{ item.job.salary }}</div>
               <div class="match-details">
                 <div class="highlights">
-                  <span class="detail-label">匹配亮点：</span>
+                  <span class="detail-label">{{ item.online ? 'AI 识别亮点' : '已覆盖关键词' }}：</span>
                   <el-tag v-for="(h, i) in item.highlights" :key="i" class="highlight-tag">{{ h }}</el-tag>
                 </div>
                 <div class="weaknesses">
-                  <span class="detail-label">能力短板：</span>
+                  <span class="detail-label">{{ item.online ? 'AI 识别缺口' : '未覆盖要求' }}：</span>
                   <el-tag v-for="(w, i) in item.weaknesses" :key="i" class="weakness-tag">{{ w }}</el-tag>
                 </div>
               </div>
@@ -231,16 +233,16 @@
                   <h4>{{ item.job.name }}</h4>
                   <p>{{ item.job.company }} · {{ item.job.location }}</p>
                 </div>
-                <div class="match-score medium">{{ item.score }}%</div>
+                <div class="match-score medium">{{ item.online ? 'AI ' : '' }}{{ item.score }}%</div>
               </div>
               <div class="job-salary">{{ item.job.salary }}</div>
               <div class="match-details">
                 <div class="highlights">
-                  <span class="detail-label">匹配亮点：</span>
+                  <span class="detail-label">{{ item.online ? 'AI 识别亮点' : '已覆盖关键词' }}：</span>
                   <el-tag v-for="(h, i) in item.highlights" :key="i" class="highlight-tag">{{ h }}</el-tag>
                 </div>
                 <div class="weaknesses">
-                  <span class="detail-label">能力短板：</span>
+                  <span class="detail-label">{{ item.online ? 'AI 识别缺口' : '未覆盖要求' }}：</span>
                   <el-tag v-for="(w, i) in item.weaknesses" :key="i" class="weakness-tag">{{ w }}</el-tag>
                 </div>
               </div>
@@ -267,16 +269,16 @@
                   <h4>{{ item.job.name }}</h4>
                   <p>{{ item.job.company }} · {{ item.job.location }}</p>
                 </div>
-                <div class="match-score low">{{ item.score }}%</div>
+                <div class="match-score low">{{ item.online ? 'AI ' : '' }}{{ item.score }}%</div>
               </div>
               <div class="job-salary">{{ item.job.salary }}</div>
               <div class="match-details">
                 <div class="highlights">
-                  <span class="detail-label">匹配亮点：</span>
+                  <span class="detail-label">{{ item.online ? 'AI 识别亮点' : '已覆盖关键词' }}：</span>
                   <el-tag v-for="(h, i) in item.highlights" :key="i" class="highlight-tag">{{ h }}</el-tag>
                 </div>
                 <div class="weaknesses">
-                  <span class="detail-label">能力短板：</span>
+                  <span class="detail-label">{{ item.online ? 'AI 识别缺口' : '未覆盖要求' }}：</span>
                   <el-tag v-for="(w, i) in item.weaknesses" :key="i" class="weakness-tag">{{ w }}</el-tag>
                 </div>
               </div>
@@ -310,6 +312,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { mockJobs } from '@/utils/mockData'
+import { aiService } from '@/utils/aiService'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 
@@ -326,27 +329,46 @@ const favorites = ref([])
 // 加载收藏
 onMounted(() => {
   favorites.value = userStore.loadFavorites()
-  // 生成匹配结果
-  matchResults.value = generateMatchResults()
 })
 
-const generateMatchResults = () => {
-  return mockJobs.map(job => ({
-    job,
-    score: Math.floor(Math.random() * 60) + 40,
-    highlights: ['相关专业匹配', '实习经历相关', '技能符合要求'],
-    weaknesses: ['项目经验不足', '缺少相关证书']
-  }))
-}
-
-const matchResults = ref([])
+const latestResume = computed(() => [...userStore.loadResumes()].sort((a, b) =>
+  (Date.parse(b.created_at || b.createdAt) || 0) - (Date.parse(a.created_at || a.createdAt) || 0))[0])
+const aiScores = ref(new Map())
+const matching = ref(false)
+const matchResults = computed(() => {
+  const latest = latestResume.value
+  const candidate = latest
+    ? [latest.education, latest.major, latest.intent, latest.content, latest.summary,
+        ...(latest.skills || []), ...((latest.experience || []).map(item => item.description)),
+        ...((latest.projects || []).map(item => item.description))].join(' ').toLowerCase()
+    : '本科 产品经理 需求分析 用户反馈 逻辑思维 实习经验 数据分析 figma sql python'
+  return mockJobs.map(job => {
+    const ai = aiScores.value.get(String(job.id))
+    if (ai) return { job, ...ai, online: true }
+    const requirements = job.requirements || []
+    const highlights = requirements.filter(requirement => {
+      const terms = requirement.toLowerCase().split(/[、/]/)
+      return terms.some(term => {
+        const key = term.replace(/^(?:熟悉|熟练|精通|掌握|了解|具备|有)/, '')
+          .replace(/(?:及以上|优先|扎实|熟练|背景|能力强|流程)$/g, '').trim()
+        return key && candidate.includes(key)
+      })
+    })
+    return {
+      job,
+      score: requirements.length ? Math.round(100 * highlights.length / requirements.length) : 0,
+      highlights,
+      weaknesses: requirements.filter(item => !highlights.includes(item))
+    }
+  })
+})
 
 const filteredResults = computed(() => {
   return matchResults.value.filter(item => {
     const job = item.job
     const matchKeyword = !searchKeyword.value ||
-      job.name.includes(searchKeyword.value) ||
-      job.company.includes(searchKeyword.value)
+      job.name.includes(searchKeyword.value.trim()) ||
+      job.company.includes(searchKeyword.value.trim())
     const matchCity = !filterCity.value || job.location === filterCity.value
     const matchType = !filterType.value || job.companyType === filterType.value
     const matchJobType = !filterJobType.value || job.type === filterJobType.value
@@ -355,6 +377,39 @@ const filteredResults = computed(() => {
   })
 })
 
+async function runAIMatch() {
+  const resume = latestResume.value
+  const shortlist = [...filteredResults.value].sort((a, b) => b.score - a.score)
+    .slice(0, 8).map(({ job }) => ({
+      id: job.id, name: job.name, requirements: job.requirements, description: job.description
+    }))
+  if (!resume || !shortlist.length) return
+  matching.value = true
+  try {
+    const profile = {
+      education: resume.education, major: resume.major, intent: resume.intent,
+      skills: resume.skills, projects: resume.projects, experience: resume.experience,
+      summary: resume.summary, content: resume.content?.slice(0, 10000)
+    }
+    const reply = await aiService.matchJobs(profile, shortlist)
+    const { matches } = JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''))
+    const selected = new Set(shortlist.map(job => String(job.id)))
+    const strings = value => Array.isArray(value) ? value.filter(item => typeof item === 'string').slice(0, 5) : []
+    const scored = (Array.isArray(matches) ? matches : []).filter(item =>
+      item && selected.has(String(item.job_id)) && Number.isFinite(item.score))
+    if (!scored.length) throw new Error('模型未返回有效评分')
+    aiScores.value = new Map(scored.map(item => [String(item.job_id), {
+      score: Math.min(100, Math.max(0, Math.round(item.score))),
+      highlights: strings(item.highlights),
+      weaknesses: strings(item.weaknesses)
+    }]))
+  } catch {
+    ElMessage.error('AI 岗位评估暂不可用，可继续查看关键词匹配结果')
+  } finally {
+    matching.value = false
+  }
+}
+
 const highMatch = computed(() => filteredResults.value.filter(r => r.score >= 80).length)
 const mediumMatch = computed(() => filteredResults.value.filter(r => r.score >= 50 && r.score < 80).length)
 const lowMatch = computed(() => filteredResults.value.filter(r => r.score < 50).length)
@@ -362,10 +417,6 @@ const lowMatch = computed(() => filteredResults.value.filter(r => r.score < 50).
 const highMatchList = computed(() => filteredResults.value.filter(r => r.score >= 80))
 const mediumMatchList = computed(() => filteredResults.value.filter(r => r.score >= 50 && r.score < 80))
 const lowMatchList = computed(() => filteredResults.value.filter(r => r.score < 50))
-
-const applyFilters = () => {
-  matchResults.value = generateMatchResults()
-}
 
 const isFavorite = (jobId) => {
   return favorites.value.some(f => f.id === jobId)
@@ -415,6 +466,8 @@ onUnmounted(() => { window.removeEventListener('scroll', handleScroll) })
 </script>
 
 <style scoped>
+.ai-match-button { margin-top: 12px; }
+.ai-match-summary { margin-top: 8px; font-size: 14px; }
 .job-match-page {
   padding: 80px 0 50px;
 }
@@ -664,5 +717,10 @@ onUnmounted(() => { window.removeEventListener('scroll', handleScroll) })
 .empty-tip {
   font-size: 13px !important;
   color: #999 !important;
+}
+@media (max-width: 720px) {
+  .jobs-list { grid-template-columns: minmax(0, 1fr); }
+  .stats-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .filter-item { min-width: min(150px, 100%); }
 }
 </style>

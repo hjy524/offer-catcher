@@ -12,7 +12,7 @@
             <span class="input-title">快速记录此刻心情</span>
           </div>
           <el-button type="warning" plain size="small" @click="runAIInsight" :loading="insightLoading">
-            🤖 AI洞察
+            {{ aiService.live ? "AI 洞察" : "记录概览" }}
           </el-button>
         </div>
         <el-input
@@ -124,7 +124,7 @@
 
         <!-- AI洞察 -->
         <div class="sidebar-card">
-          <h4>🤖 AI洞察</h4>
+          <h4>{{ aiService.live ? "AI 洞察" : "记录概览" }}</h4>
           <p class="sidebar-tip">选择标签和/或时间区间后分析</p>
           <el-select v-model="insightTagFilter" placeholder="按标签筛选(可选)" size="small" clearable style="width:100%;margin-bottom:6px">
             <el-option v-for="tag in allTags" :key="tag" :label="tag" :value="tag" />
@@ -366,7 +366,7 @@ const togglePin = (journal) => {
   ElMessage.success(journal.pinned ? '已置顶' : '已取消置顶')
 }
 
-// 保存到localStorage
+// 保存日志
 const saveJournals = () => {
   userStore.saveJournals(journals.value)
 }
@@ -411,6 +411,13 @@ const runFilteredInsight = async () => {
 
 ${journalsText}`
   try {
+    if (!aiService.live) {
+      const tags = [...new Set(source.flatMap(entry => entry.tags || []))]
+      insightResult.value = '### 本地记录概览\n当前筛选共 ' + source.length +
+        ' 篇日志。' + (tags.length ? '\n\n涉及标签：' + tags.join('、') : '') +
+        '\n\n可以回看最近一条记录，挑出一个卡点并写下下一步行动。'
+      return
+    }
     const raw = await aiService.chat([{ role: "user", content: prompt }])
     let clean = (raw || "").trim()
     clean = clean.replace(/^```[\w]*\n?/, '').replace(/\n?```$/, '')

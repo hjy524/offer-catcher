@@ -509,20 +509,7 @@ const loadData = () => {
   favorites.value = userStore.loadFavorites()
   journals.value = userStore.loadJournals()
 
-  // 清理杂乱的测试笔记
-  const rawMyNotes = userStore.loadMyNotes() || []
-  const messyTitles = ['33', '2', '1', '对方过后', '对方之后', '3', '对方']
-  const cleanedNotes = rawMyNotes.filter(n => {
-    if (!n.title) return true
-    const t = n.title.trim()
-    if (messyTitles.includes(t)) return false
-    if (t.length <= 2 && (!n.content || n.content.length < 10)) return false
-    return true
-  })
-  if (cleanedNotes.length !== rawMyNotes.length) {
-    userStore.saveMyNotes(cleanedNotes)
-  }
-  myNotes.value = cleanedNotes
+  myNotes.value = userStore.loadMyNotes()
   diagnoseHistory.value = userStore.loadDiagnoseHistory()
   chatHistory.value = userStore.loadAIChat()
 
@@ -695,6 +682,8 @@ const exportData = () => {
     favorites: userStore.loadFavorites(),
     myNotes: userStore.loadMyNotes(),
     chatHistory: userStore.loadAIChat(),
+    conversations: userStore.loadConversationHistory(),
+    diagnosis: userStore.loadDiagnoseHistory(),
     exportTime: new Date().toISOString()
   }
 
@@ -715,9 +704,13 @@ const handleLogout = () => {
     confirmButtonText: '退出',
     cancelButtonText: '取消',
     type: 'warning'
-  }).then(() => {
-    userStore.logout()
-    router.push('/')
+  }).then(async () => {
+    try {
+      await userStore.logout()
+      router.push('/')
+    } catch (error) {
+      ElMessage.error(error.message)
+    }
   }).catch(() => {})
 }
 
@@ -757,13 +750,19 @@ const deleteNote = (note) => {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning'
-  }).then(() => {
+  }).then(async () => {
+    if (userStore.isCloudUser) {
+      try {
+        await userStore.updateCloudNote('delete', note.id)
+      } catch (error) {
+        ElMessage.error(error.message)
+        return
+      }
+    } else {
+      userStore.saveCommunityNotes(userStore.loadCommunityNotes().filter(n => n.id !== note.id))
+    }
     myNotes.value = myNotes.value.filter(n => n.id !== note.id)
-    userStore.saveMyNotes(myNotes.value)
-    // 同时从社区笔记中删除
-    const communityNotes = userStore.loadCommunityNotes() || []
-    const updated = communityNotes.filter(n => n.id !== note.id)
-    userStore.saveCommunityNotes(updated)
+    if (!userStore.isCloudUser) userStore.saveMyNotes(myNotes.value)
     ElMessage.success('删除成功')
   }).catch(() => {})
 }

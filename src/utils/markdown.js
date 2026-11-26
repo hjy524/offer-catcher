@@ -17,6 +17,8 @@ export function formatMarkdown(content) {
     return placeholder
   })
 
+  html = escapeHtml(html)
+
   // 2. 处理行内代码
   html = html.replace(/`([^`\n]+)`/g, '<code style="background:#f8fafc;padding:2px 6px;border-radius:4px;font-family:monospace;font-size:13px;color:#334155;border:1px solid #e2e8f0;">$1</code>')
 
@@ -39,6 +41,7 @@ export function formatMarkdown(content) {
 
     // 有序列表
     if (/^\s*\d+\.\s+/.test(line)) {
+      if (inUl) { processed.push('</ul>'); inUl = false }
       if (!inOl) { processed.push('<ol style="margin:8px 0;padding-left:24px;">'); inOl = true }
       processed.push(`<li style="margin:4px 0;line-height:1.7;">${line.replace(/^\s*\d+\.\s+/, '')}</li>`)
       continue
@@ -75,7 +78,8 @@ export function formatMarkdown(content) {
   html = html.replace(/\*(.+?)\*/g, '<em>$1</em>')
 
   // 5. 处理链接
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" style="color:#2563eb;text-decoration:underline;">$1</a>')
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s<>"')]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;">$1</a>')
 
   // 6. 恢复代码块
   codeBlocks.forEach((block, idx) => {
@@ -84,7 +88,7 @@ export function formatMarkdown(content) {
 
   // 7. 处理换行和段落
   // 按块级元素分段
-  const blockElements = ['<h1', '<h2', '<h3', '<h4', '<pre', '<ul', '<ol', '</h1>', '</h2>', '</h3>', '</h4>', '</pre>', '</ul>', '</ol>']
+  const blockElements = ['<h1', '<h2', '<h3', '<h4', '<pre', '<ul', '<ol', '<li', '</h1>', '</h2>', '</h3>', '</h4>', '</pre>', '</ul>', '</ol>']
   const segments = html.split('\n')
   const result = []
   let currentParagraph = []

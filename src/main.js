@@ -4,6 +4,7 @@ import router from './router'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import './style.css'
+import { loadBackendConfig } from './utils/backend'
 import { useUserStore } from './stores/user'
 
 // 全局错误处理 - 防止未捕获异常导致页面冻结
@@ -21,8 +22,10 @@ app.config.errorHandler = (err, instance, info) => {
 }
 app.use(router)
 app.use(ElementPlus)
-app.mount('#app')
+async function start() {
+  await loadBackendConfig()
+  await useUserStore().initUser()
+  app.mount('#app')
+}
 
-// 初始化用户状态
-const userStore = useUserStore()
-userStore.initUser()
+start()

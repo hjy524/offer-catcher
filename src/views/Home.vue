@@ -4,15 +4,16 @@
     <div class="banner">
       <div class="banner-content">
         <h1>🎯 Offer捕手</h1>
-        <p class="subtitle">AI驱动的求职成长平台，帮你精准匹配理想工作</p>
+        <p class="subtitle">面向实习与校招的求职工具，从岗位要求找到简历改进方向</p>
         <div class="banner-actions">
-          <el-button type="primary" size="large" round @click="$router.push('/job-match')">
-            开始匹配
+          <el-button type="primary" size="large" round @click="tryDemo">
+            一键体验简历诊断
           </el-button>
           <el-button size="large" round @click="$router.push('/ai-consult')">
             AI咨询
           </el-button>
         </div>
+        <p class="demo-caption">{{ userStore.cloudMode ? "使用示例岗位 · 登录后跨设备同步求职记录" : "作品集演示 · 使用示例岗位 · 数据保存在当前浏览器" }}</p>
       </div>
       <div class="banner-illustration">
         <div class="floating-card card1">💼</div>
@@ -29,12 +30,12 @@
           <div class="entry-item" @click="$router.push('/resume')">
             <div class="entry-icon">📄</div>
             <h3>简历创建</h3>
-            <p>上传解析 · 在线制作 · 云端管理</p>
+            <p>{{ userStore.cloudMode ? "上传解析 · 在线制作 · 云端管理" : "上传解析 · 在线制作 · 本地管理" }}</p>
           </div>
           <div class="entry-item" @click="$router.push('/job-match')">
             <div class="entry-icon">🎯</div>
             <h3>岗位匹配</h3>
-            <p>AI智能匹配 · 精准推荐</p>
+            <p>岗位筛选 · 简历关键词比对</p>
           </div>
           <div class="entry-item" @click="$router.push('/resume-check')">
             <div class="entry-icon">🔍</div>
@@ -234,8 +235,14 @@
 import { ref, onMounted } from 'vue'
 import { useUserStore } from '../stores/user'
 import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 
 const userStore = useUserStore()
+const router = useRouter()
+function tryDemo() {
+  if (!userStore.isLoggedIn) userStore.startDemo()
+  router.push({ name: 'ResumeCheck', query: { example: 'pm' } })
+}
 const showJobModal = ref(false)
 const currentJob = ref(null)
 const favorites = ref([])
@@ -668,6 +675,7 @@ const openJobDetail = (job) => {
 </script>
 
 <style scoped>
+.demo-caption { margin-top: 18px; font-size: 14px; }
 .home-page {
   padding-top: 64px;
 }
@@ -1236,5 +1244,9 @@ const openJobDetail = (job) => {
   .career-step::after {
     display: none;
   }
+}
+@media (max-width: 600px) {
+  .banner-illustration { display: none; }
+  .demo-caption { color: #fff; }
 }
 </style>

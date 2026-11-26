@@ -3,7 +3,7 @@
     <NavHeader />
     <router-view v-slot="{ Component }">
       <transition name="fade" mode="out-in">
-        <component :is="Component" />
+        <component :is="Component" :key="userStore.user?.id || 'guest'" />
       </transition>
     </router-view>
     <AIFloatButton />
@@ -12,9 +12,12 @@
 </template>
 
 <script setup>
+import { useUserStore } from '@/stores/user'
 import NavHeader from '@/components/NavHeader.vue'
 import AIFloatButton from '@/components/AIFloatButton.vue'
 import Footer from '@/components/Footer.vue'
+
+const userStore = useUserStore()
 </script>
 
 <style>

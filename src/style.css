@@ -91,3 +91,7 @@ body {
   --el-color-primary-light-9: #eff6ff;
   --el-color-primary-dark-2: #1e40af;
 }
+
+@media (max-width: 1024px) {
+  .app-container { padding-top: 36px; }
+}
