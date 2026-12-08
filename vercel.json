@@ -1,5 +1,9 @@
 {
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
   "functions": { "api/offer/*.js": { "maxDuration": 100 } },
-  "crons": [{ "path": "/api/offer/heartbeat", "schedule": "27 3 * * *" }]
+  "crons": [
+    { "path": "/api/offer/heartbeat-morning", "schedule": "27 0 * * *" },
+    { "path": "/api/offer/heartbeat", "schedule": "27 8 * * *" },
+    { "path": "/api/offer/heartbeat-evening", "schedule": "27 14 * * *" }
+  ]
 }

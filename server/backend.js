@@ -194,7 +194,7 @@ export function createBackend(env) {
       if (action === 'config' && req.method === 'GET') return json(res, { cloud, ai: hasAI(req) })
       if (action === 'ai' && req.method === 'POST') return await runAI(req, res, user)
       if (!cloud) fail(404, '云端未配置')
-      if (action === 'heartbeat' && req.method === 'GET') {
+      if (req.method === 'GET' && ['heartbeat', 'heartbeat-morning', 'heartbeat-evening'].includes(action)) {
         const expected = Buffer.from('Bearer ' + (env.CRON_SECRET || ''))
         const received = Buffer.from(req.headers.authorization || '')
         if (!env.CRON_SECRET || expected.length !== received.length || !timingSafeEqual(expected, received)) {
